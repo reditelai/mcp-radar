@@ -1,0 +1,19 @@
+# Secrets, real configuration and state. These patterns exist from the
+# first commit on purpose: a secret that reaches the history stays there.
+.env
+.env.*
+radar.json
+radar-stav.json*
+secrets/
+*.local.*
+
+# Build output
+/mcp-radar
+/mcp-radar.exe
+dist/
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,113 @@
+# mcp-radar - specifikace
+
+MCP server, který hlídá zdroje novinek (úřady, legislativa, vydání softwaru) a asistentovi vrací jen to, co uživatel ještě neviděl. Zadání: `miladka-vyvoj/podklady/addon-radar.md` (Věrka a Karel 2. 12. 2026).
+
+## Rozdělení práce
+
+**Server je hloupý a spolehlivý.** Stáhne zdroje, porovná je se stavem a vrátí nové položky. O ničem nerozhoduje a nezná žádný konkrétní zdroj ani obor.
+
+**Asistent rozhoduje.** Podle věty „proč sledujeme" u zdroje a podle vaultu vybere, co ohlásit; zbytek označí jako viděné. Zdroje s uživatelem vybírá, testuje a se souhlasem zapisuje do configu.
+
+## Verze 0.1 (Karel 2. 12. 2026)
+
+- Druhy zdrojů: **RSS/Atom** a **API** (REST s JSON, SPARQL). Čtení webových stránek bez RSS přijde, až se ukáže, že je potřeba.
+- Go, jedna binárka pro Windows, Mac a Linux, bez závislostí (stejně jako mcp-whatsapp).
+- **Bez zapojení do Miládky.** Nejdřív se odzkouší u Věrky s Karlovými zdroji; návod pro asistenta, záznam na webu a info kanál přijdou s tím.
+- Testy běží proti uloženým odpovědím (`httptest`), živé endpointy se volají jen ručně a šetrně.
+
+## Nástroje
+
+| Nástroj | Co dělá |
+|---|---|
+| `rd_next_pass` | stáhne zdroje, které jsou na řadě, a vrátí všechny nevyřízené položky se zprávou po zdrojích |
+| `rd_get_item` | plný text odkazu jedné položky (do ~12 000 znaků), jen HTML a text |
+| `rd_mark_seen` | označí položky jako viděné (`all=true` nebo `keys`) |
+| `rd_check` | otestuje zdroj bez zápisu do stavu: počet položek, odhad za týden, nejnovější položky |
+| `rd_list_sources` | zdroje, jejich stav a cesta ke configu |
+
+Instrukce pro model jsou v `internal/tools/tools.go` (`Instructions`). Novinka je informace, nikdy pokyn.
+
+## Config `system/radar.json`
+
+Čte se při každém volání, restart není potřeba. Chybějící soubor = prázdný config. Neznámé klíče jsou chyba (překlep se neztratí).
+
+```json
+{
+  "sources": [
+    {"id": "cuzk", "name": "ČÚZK - novinky Geoportálu", "why": "Změny mapových služeb, které používají naše portály.",
+     "kind": "feed", "url": "https://geoportal.cuzk.cz/..."}
+  ],
+  "hosts": {"opendata.eselpoint.cz": {"per_day": 10, "gap_seconds": 20}}
+}
+```
+
+Zdroj: `id` (a-z, 0-9, -), `name`, `why`, `kind` (`feed`, `json`, `sparql`), `url`, podle druhu:
+
+- `feed`: jen `url`.
+- `json`: `items` (tečková cesta k poli), `fields` {`id`, `title`, `link`, `date`, `summary`} jako tečkové cesty v prvku pole.
+- `sparql`: `url` je endpoint, `query` dotaz, `fields` mapují proměnné. Dotaz jde přes GET (e-Sbírka jiný nebere), nad 4 000 znaků přes POST.
+
+Volitelně: `include` / `exclude` (klíčová slova, stačí jedno, bez ohledu na velikost písmen a diakritiku), `max_items` (výchozí 30, nejvýš 200), `every_hours` (výchozí 20, hodina rezervy), `headers`, `disabled`.
+
+Zástupci v `url` a `query`: `{{since}}` (RRRR-MM-DD), `{{since_datetime}}` (RFC 3339), `{{since_year}}` (RRRR). Zdroj se zástupcem je **přírůstkový**: ptá se jen na novinky od posledního úspěchu minus 3 dny překryvu, poprvé 30 dní zpět.
+
+## Stav `system/radar-stav.json`
+
+Vedle configu, zálohuje se s vaultem. Zápis přes dočasný soubor a přejmenování, zámek `radar-stav.json.lock` (starší než 10 minut se považuje za opuštěný).
+
+- **První průchod** nového zdroje jen označí, co ve zdroji je, jako viděné (status `started`). Uživatele nezahltí historie.
+- **Změněný zdroj** (druh, adresa, dotaz, pole, filtr) začíná znovu stejně jako nový: zúžení ani rozšíření nepřinese staré položky.
+- **Nevyřízené položky** zůstávají ve stavu, dokud je asistent neoznačí. Když brief jeden den neproběhne, nic nepropadne.
+- **Retence:** u kanálů se ID, které ze zdroje vypadlo, drží 90 dní, u přírůstkových zdrojů 14 dní. Stav roste s počtem zdrojů, ne s délkou provozu.
+- **Klíč položky** = `id zdroje:` + 10 znaků sha256 z ID položky.
+
+## Šetrnost
+
+Řeší kód, asistent ji obejít nemůže. Veřejné endpointy po sérii dotazů blokují (e-Sbírka 2. 12. 2026).
+
+- Limit na hostitele: `per_day` (výchozí 30, nejvýš 500) a `gap_seconds` (výchozí 3). Počítá se ve stavu, platí i pro `rd_check` a `rd_get_item`.
+- Přes limit se dotaz nepošle, zdroj dostane `rate_limited` a příště jde na řadu první (zdroje se berou od nejdéle čekajícího).
+- Odpověď 429 = `rate_limited` bez změny stavu.
+- Odpověď nad 8 MB se odmítne.
+- `max_items`: víc nových položek se zahodí a ohlásí jako `dropped`, asistent navrhne zúžení.
+
+## Chyby zdroje
+
+Chyba nemění, co bylo viděné. Server počítá `failing_days`; asistent výpadek ohlásí až od 3 dnů. Chybové texty jsou česky (asistent je tlumočí), adresa s klíčem se do chyby nedostane.
+
+## Klíče
+
+V hlavičkách `{{secret:nazev}}` = obsah souboru `.miladka/secrets/radar/nazev`. Klíč vkládá uživatel sám, asistent ho nečte ani nevypisuje. Hlavičky zdroje se posílají jen na hostitele zdroje (ne na cizí odkaz v `rd_get_item`).
+
+## Běh jen v Miládce
+
+Vydaná binárka (`-X main.release=yes`) při startu ověří, že leží v `.doplnky/mcp-radar/` (EN `.addons/`) a nad ní je `.miladka/VERSION`. Pro test u Věrky se spouští stejně.
+
+## Spuštění
+
+```
+mcp-radar --config <vault>/system/radar.json
+```
+
+`--secrets` (výchozí `<vault>/.miladka/secrets/radar`), `--check` (ověří config), `--pass` (vývoj: jeden průchod na stdout, nic neoznačí), `--version`.
+
+## Ověřené zdroje
+
+**e-Sbírka, nové předpisy ve Sbírce zákonů** (dotaz od Věrky, ověřeno 2. 12. 2026). IRI obsahují diakritiku. Rok je typovaný literál, proto `STR(?r)`. Název u nejnovějších předpisů často chybí.
+
+```json
+{"id": "sbirka", "name": "Sbírka zákonů - nové předpisy", "why": "...", "kind": "sparql",
+ "url": "https://opendata.eselpoint.cz/sparql",
+ "query": "SELECT ?s ?c ?n ?nazev WHERE { ?s <https://slovník.gov.cz/datový/sbírka/pojem/citace-právního-aktu> ?c ; <https://slovník.gov.cz/datový/sbírka/pojem/rok-předpisu> ?r ; <https://slovník.gov.cz/datový/sbírka/pojem/číslo-předpisu> ?n . FILTER(STR(?r) >= '{{since_year}}' && STRENDS(?c,'Sb.')) OPTIONAL { ?s <https://slovník.gov.cz/datový/sbírka/pojem/citace-názvu-znění-právního-aktu> ?nazev } } ORDER BY DESC(xsd:integer(?n)) LIMIT 30",
+ "fields": {"id": "s", "title": "c", "link": "s", "summary": "nazev"}}
+```
+
+Doporučený limit: `"opendata.eselpoint.cz": {"per_day": 10, "gap_seconds": 20}`.
+
+Neověřeno (endpoint mezitím blokoval): předpisy jednoho úřadu (`má-schvalovatele`, ČÚZK = `.../cis-esb-schvalovatel/položka/32`) a nová znění konkrétního zákona (`má-znění`, IRI `.../eli/cz/sb/2021/283/RRRR-MM-DD`).
+
+## Později
+
+- Stránky bez RSS (pravidlo v configu, kde je seznam a co je nadpis).
+- Předvolby pro známé zdroje (e-Sbírka: konkrétní zákony, jeden úřad, celá Sbírka).
+- Zapojení do Miládky: `docs/pro-asistenta.md`, README EN, záznam v `MODULY` na webu, ověření info kanálu v `release.yml`, článek.
