@@ -68,7 +68,7 @@ func main() {
 		return
 	}
 	if *pass {
-		res, err := r.NextPass(context.Background())
+		res, err := r.NextPass(context.Background(), true)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

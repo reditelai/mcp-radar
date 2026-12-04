@@ -12,6 +12,9 @@ První verze na vyzkoušení: novinky z kanálů RSS a Atom a z API (JSON, SPARQ
 - Limity dotazů na hostitele, nejvyšší počet položek na průchod, retence stavu.
 - `rd_check` u webové stránky najde kanál webu, i když na něj stránka viditelně neodkazuje.
 - Zpráva o zdroji ukazuje, kolik položek zdroj vrátil a kolik prošlo filtrem.
+- Rozvrh hlášení (`report`): v ranním přehledu, nebo samostatně ve vlastní den a čas, kanály a co když nic není. Mimo den hlášení radar nic nestahuje.
+- Varování `maybe_missed`, když kanál mezi hlášeními mohl něco ztratit.
+- Návod pro asistenta `docs/pro-asistenta.md`, kratší instrukce serveru.
 
 ### Při aktualizaci
 

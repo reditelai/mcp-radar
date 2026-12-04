@@ -46,6 +46,8 @@ type State struct {
 	Version int                    `json:"version"`
 	Sources map[string]*Source     `json:"sources"`
 	Hosts   map[string][]time.Time `json:"hosts"` // request times within the last day
+	// LastReport is when the last scheduled report went out.
+	LastReport time.Time `json:"last_report,omitzero"`
 }
 
 func empty() *State {

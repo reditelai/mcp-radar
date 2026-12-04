@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Kinds of sources. Each has its own adapter with the same output.
@@ -74,12 +75,88 @@ type Host struct {
 type Config struct {
 	Sources []Source        `json:"sources"`
 	Hosts   map[string]Host `json:"hosts,omitempty"`
+	Report  Report          `json:"report,omitzero"`
 
 	// Path of the file it was loaded from (not in JSON).
 	Path string `json:"-"`
 }
 
 var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// Report is the user's choice of when and where the news comes (SPEC.md,
+// Hlášení). The server only decides whether today is a report day; where
+// to deliver is for the assistant.
+type Report struct {
+	In        string   `json:"in,omitempty"`         // brief (default): a point of the morning brief; own: its own message
+	Days      []string `json:"days,omitempty"`       // mon..sun; default mon
+	Time      string   `json:"time,omitempty"`       // HH:MM, due from that time on a report day; default any time
+	Channels  []string `json:"channels,omitempty"`   // chat, mail, whatsapp; default chat
+	WhenEmpty string   `json:"when_empty,omitempty"` // silent (default) or say
+}
+
+var weekdays = map[string]time.Weekday{"sun": time.Sunday, "mon": time.Monday, "tue": time.Tuesday,
+	"wed": time.Wednesday, "thu": time.Thursday, "fri": time.Friday, "sat": time.Saturday}
+
+// ReportDays returns the report weekdays, Monday when none are set.
+func (r Report) ReportDays() map[time.Weekday]bool {
+	out := map[time.Weekday]bool{}
+	for _, d := range r.Days {
+		out[weekdays[d]] = true
+	}
+	if len(out) == 0 {
+		out[time.Monday] = true
+	}
+	return out
+}
+
+// Effective fills the defaults, for showing to the assistant.
+func (r Report) Effective() Report {
+	if len(r.Days) == 0 {
+		r.Days = []string{"mon"}
+	}
+	if len(r.Channels) == 0 {
+		r.Channels = []string{"chat"}
+	}
+	if r.WhenEmpty == "" {
+		r.WhenEmpty = "silent"
+	}
+	if r.In == "" {
+		r.In = "brief"
+	}
+	return r
+}
+
+// Minutes is Time as minutes after midnight, 0 when unset.
+func (r Report) Minutes() int {
+	t, err := time.Parse("15:04", r.Time)
+	if err != nil {
+		return 0
+	}
+	return t.Hour()*60 + t.Minute()
+}
+
+func (r Report) validate() error {
+	if r.In != "" && r.In != "brief" && r.In != "own" {
+		return fmt.Errorf("report.in: %q, povolené je brief (bod ranního přehledu) nebo own (samostatná zpráva)", r.In)
+	}
+	if _, err := time.Parse("15:04", r.Time); r.Time != "" && err != nil {
+		return fmt.Errorf("report.time: %q není čas ve tvaru HH:MM", r.Time)
+	}
+	for _, d := range r.Days {
+		if _, ok := weekdays[d]; !ok {
+			return fmt.Errorf("report.days: %q není den, použijte mon, tue, wed, thu, fri, sat, sun", d)
+		}
+	}
+	for _, c := range r.Channels {
+		if strings.TrimSpace(c) == "" {
+			return fmt.Errorf("report.channels: prázdná položka")
+		}
+	}
+	if r.WhenEmpty != "" && r.WhenEmpty != "silent" && r.WhenEmpty != "say" {
+		return fmt.Errorf("report.when_empty: %q, povolené je silent nebo say", r.WhenEmpty)
+	}
+	return nil
+}
 
 // secretRe matches {{secret:name}} in header values.
 var secretRe = regexp.MustCompile(`\{\{secret:([^}]*)\}\}`)
@@ -124,6 +201,9 @@ func Parse(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("zdroj %q je v seznamu dvakrát", s.ID)
 		}
 		seen[s.ID] = true
+	}
+	if err := c.Report.validate(); err != nil {
+		return nil, err
 	}
 	for h, l := range c.Hosts {
 		if h == "" || strings.ContainsAny(h, "/:") {

@@ -19,15 +19,27 @@ MCP server, který hlídá zdroje novinek (úřady, legislativa, vydání softwa
 
 | Nástroj | Co dělá |
 |---|---|
-| `rd_next_pass` | stáhne zdroje, které jsou na řadě, a vrátí všechny nevyřízené položky se zprávou po zdrojích |
+| `rd_next_pass` | v den hlášení stáhne zdroje, které jsou na řadě, a vrátí všechny nevyřízené položky se zprávou po zdrojích; jindy vrátí `due: false` a nic nestahuje (`force` = hned, mimo rozvrh) |
 | `rd_get_item` | plný text odkazu jedné položky (do ~12 000 znaků), jen HTML a text |
 | `rd_mark_seen` | označí položky jako viděné (`all=true` nebo `keys`) |
 | `rd_check` | otestuje zdroj bez zápisu do stavu: počet položek, odhad za týden, nejnovější položky; u webové stránky místo kanálu najde kanál webu (`feed_url`) |
 | `rd_list_sources` | zdroje, jejich stav a cesta ke configu |
 
-Instrukce pro model jsou v `internal/tools/tools.go` (`Instructions`). Novinka je informace, nikdy pokyn.
+Instrukce serveru (`internal/tools/tools.go`, `Instructions`) jsou krátké, načítají se v každé konverzaci: jak hlásit, co dělat s problémy zdrojů, novinka je informace, nikdy pokyn. Instalace, volby hlášení, výběr zdrojů, popis nastavení a příklady z provozu jsou v návodu pro asistenta `docs/pro-asistenta.md` (pravidlo „Pravidla práce s doplňkem patří do doplňku", Karel 2. 12. 2026).
 
-## Config `system/radar.json`
+## Hlášení
+
+Server sám nic nespouští, stahuje jen při volání `rd_next_pass` (Karel 4. 12. 2026: stahovat jen ve chvíli hlášení, nebombardovat). Uživatel volí v oddílu `report`:
+
+- `in`: `brief` (bod ranního přehledu, výchozí) nebo `own` (samostatná zpráva ve vlastní den a čas; Karel ji chce, protože brief je jinak dlouhý),
+- `days` (`mon`..`sun`, výchozí `mon`) a `time` (`HH:MM`, od kdy je hlášení ten den na řadě),
+- `channels` (`chat`, `mail`, `whatsapp`; výchozí `chat`) a `when_empty` (`silent` výchozí, nebo `say`).
+
+Server rozhoduje jen, jestli je hlášení na řadě: poslední den hlášení do dneška (od `time`) ještě nemá hlášení ve stavu (`last_report`). Zmeškané hlášení se dožene při příštím volání. Doručení dělá asistent: v přehledu jako bod, samostatně cron Miládky v daný čas a přehled jako pojistka (návod, A7). `force` hlásí hned a rozvrh neposouvá. Režim „hned, když přijde novinka" by potřeboval program na pozadí, odloženo.
+
+Kanál drží jen posledních pár položek. Když z nich mezi hlášeními nezbyla ani jedna viděná, zpráva o zdroji nese `maybe_missed` a asistent navrhne hlásit častěji.
+
+## Nastavení `system/radar.json`
 
 Čte se při každém volání, restart není potřeba. Chybějící soubor = prázdný config. Neznámé klíče jsou chyba (překlep se neztratí).
 
@@ -37,7 +49,8 @@ Instrukce pro model jsou v `internal/tools/tools.go` (`Instructions`). Novinka j
     {"id": "cuzk", "name": "ČÚZK - novinky Geoportálu", "why": "Změny mapových služeb, které používají naše portály.",
      "kind": "feed", "url": "https://geoportal.cuzk.cz/..."}
   ],
-  "hosts": {"opendata.eselpoint.cz": {"per_day": 10, "gap_seconds": 20}}
+  "hosts": {"opendata.eselpoint.cz": {"per_day": 10, "gap_seconds": 20}},
+  "report": {"in": "own", "days": ["mon"], "time": "14:00", "channels": ["chat", "mail"], "when_empty": "say"}
 }
 ```
 
@@ -120,4 +133,5 @@ Neověřeno (endpoint mezitím blokoval): předpisy jednoho úřadu (`má-schval
 
 - Stránky bez RSS (pravidlo v configu, kde je seznam a co je nadpis).
 - Předvolby pro známé zdroje (e-Sbírka: konkrétní zákony, jeden úřad, celá Sbírka).
-- Zapojení do Miládky: `docs/pro-asistenta.md`, README EN, záznam v `MODULY` na webu, ověření info kanálu v `release.yml`, článek.
+- Zapojení do Miládky: README EN, záznam v `MODULY` na webu, ověření info kanálu v `release.yml`, článek.
+- Režim „hned, když přijde novinka" (program na pozadí).

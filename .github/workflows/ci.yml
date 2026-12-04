@@ -1,5 +1,7 @@
 name: CI
 
+# Testy běží na Linuxu, Windows i Macu: radar musí fungovat všude, kde
+# běží Miládka (cesty, zámek, přejmenování souboru se stavem).
 on:
   push:
     branches: [main]
@@ -7,7 +9,11 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -15,6 +21,14 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+
+  cross-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - name: Cross-compile
         env:
           CGO_ENABLED: '0'

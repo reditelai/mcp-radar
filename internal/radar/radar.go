@@ -81,6 +81,7 @@ type SourceReport struct {
 	Dropped      int    `json:"dropped,omitempty"`
 	Fetched      *int   `json:"fetched,omitempty"`      // items the source returned this pass
 	AfterFilter  *int   `json:"after_filter,omitempty"` // of them left after include/exclude
+	MaybeMissed  bool   `json:"maybe_missed,omitempty"` // nothing from last time left in the feed
 	Error        string `json:"error,omitempty"`
 	FailingDays  int    `json:"failing_days,omitempty"`
 	FailingSince string `json:"failing_since,omitempty"`
@@ -89,8 +90,43 @@ type SourceReport struct {
 
 // PassResult is what rd_next_pass returns.
 type PassResult struct {
-	Items   []OutItem      `json:"items"`
-	Sources []SourceReport `json:"sources"`
+	// Due is false when today is not a report day: nothing was fetched.
+	Due        bool           `json:"due"`
+	NextReport string         `json:"next_report,omitempty"`
+	Report     config.Report  `json:"report"`
+	Items      []OutItem      `json:"items"`
+	Sources    []SourceReport `json:"sources"`
+}
+
+// reportDue says whether a scheduled report is due: the latest report day
+// up to today has no report yet. A missed day is caught up next time.
+func reportDue(now, last time.Time, days map[time.Weekday]bool, minutes int) bool {
+	today := dateOf(now)
+	for back := 0; back < 8; back++ {
+		d := today.AddDate(0, 0, -back)
+		at := d.Add(time.Duration(minutes) * time.Minute)
+		if days[d.Weekday()] && !now.Before(at) {
+			return last.IsZero() || last.Before(at)
+		}
+	}
+	return false
+}
+
+// nextReport is when the next report is due.
+func nextReport(now time.Time, days map[time.Weekday]bool, minutes int) time.Time {
+	today := dateOf(now)
+	for ahead := 0; ahead <= 7; ahead++ {
+		d := today.AddDate(0, 0, ahead)
+		if at := d.Add(time.Duration(minutes) * time.Minute); days[d.Weekday()] && at.After(now) {
+			return at
+		}
+	}
+	return today
+}
+
+func dateOf(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 }
 
 // errRateLimited marks a request the host budget refused.
@@ -188,12 +224,23 @@ func day(t time.Time) string {
 
 // NextPass fetches the sources that are due and returns every item not yet
 // marked seen, including those from earlier passes.
-func (r *Radar) NextPass(ctx context.Context) (*PassResult, error) {
+// Without force it does that only on a report day (config report.days);
+// on other days it fetches nothing and returns due=false.
+func (r *Radar) NextPass(ctx context.Context, force bool) (*PassResult, error) {
 	s, done, err := r.open()
 	if err != nil {
 		return nil, err
 	}
-	res := &PassResult{Items: []OutItem{}, Sources: []SourceReport{}}
+	res := &PassResult{Due: true, Report: s.cfg.Report.Effective(), Items: []OutItem{}, Sources: []SourceReport{}}
+	days := s.cfg.Report.ReportDays()
+	if !force {
+		if !reportDue(s.now, s.st.LastReport, days, s.cfg.Report.Minutes()) {
+			res.Due = false
+			res.NextReport = nextReport(s.now, days, s.cfg.Report.Minutes()).Format("2006-01-02 15:04")
+			return res, done(false)
+		}
+		s.st.LastReport = s.now
+	}
 	reps := make([]SourceReport, len(s.cfg.Sources))
 	var due []int
 	for i := range s.cfg.Sources {
@@ -271,6 +318,18 @@ func (s *session) fetchInto(ctx context.Context, src *config.Source, ss *state.S
 	}
 	fetched := len(items)
 	items = source.Filter(items, src.Include, src.Exclude)
+	// A feed keeps only its latest items. When none of them was here last
+	// time, more may have come and gone in between.
+	if !fresh && !src.Incremental() && len(items) >= 3 && len(ss.Seen) > 0 {
+		missed := true
+		for _, it := range items {
+			if _, ok := ss.Seen[it.ID]; ok {
+				missed = false
+				break
+			}
+		}
+		rep.MaybeMissed = missed
+	}
 	ss.LastFetched, ss.LastAfterFilter = fetched, len(items)
 	rep.Fetched, rep.AfterFilter = &ss.LastFetched, &ss.LastAfterFilter
 	ss.LastAttempt, ss.LastSuccess = s.now, s.now

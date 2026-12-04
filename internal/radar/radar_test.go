@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/reditelai/mcp-radar/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,7 +118,7 @@ func (e *env) config(sources string, hosts string) {
 
 func (e *env) pass() *PassResult {
 	e.t.Helper()
-	res, err := e.r.NextPass(context.Background())
+	res, err := e.r.NextPass(context.Background(), true)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -402,5 +403,88 @@ func TestPassReportsWhatTheSourceReturned(t *testing.T) {
 	l, _ := e.r.List()
 	if l.Sources[0].Fetched == nil || *l.Sources[0].Fetched != 3 || *l.Sources[0].AfterFilter != 2 {
 		t.Fatalf("%+v", l.Sources[0])
+	}
+}
+
+func TestReportSchedule(t *testing.T) {
+	e := newEnv(t)
+	e.f.feed = []string{"a"}
+	day := strings.ToLower(e.now.Weekday().String()[:3])
+	e.config(feedSrc, "")
+	// Patch in the report section: today is a report day, plus tomorrow.
+	tomorrow := strings.ToLower(e.now.AddDate(0, 0, 1).Weekday().String()[:3])
+	data, _ := os.ReadFile(e.cfg)
+	os.WriteFile(e.cfg, []byte(strings.Replace(string(data), `"hosts"`,
+		`"report": {"days": ["`+day+`", "`+tomorrow+`"], "channels": ["mail"], "when_empty": "say"}, "hosts"`, 1)), 0o600)
+	next := func() *PassResult {
+		res, err := e.r.NextPass(context.Background(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if r := next(); !r.Due || r.Report.In != "brief" || r.Report.WhenEmpty != "say" || r.Report.Channels[0] != "mail" || e.f.requests != 1 {
+		t.Fatalf("report day: %+v, %d requests", r, e.f.requests)
+	}
+	e.now = e.now.Add(2 * time.Hour)
+	if r := next(); r.Due || e.f.requests != 1 || r.NextReport != dateOf(e.now).AddDate(0, 0, 1).Format("2006-01-02 15:04") {
+		t.Fatalf("one report a day, nothing fetched: %+v", r)
+	}
+	// Tomorrow missed; the day after (not a report day) catches up.
+	e.now = e.now.AddDate(0, 0, 2)
+	if r := next(); !r.Due {
+		t.Fatalf("a missed report day is caught up: %+v", r)
+	}
+	// force fetches any day and does not move the schedule.
+	e.now = e.now.Add(time.Hour)
+	if r := e.pass(); !r.Due || len(r.Sources) != 1 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestDefaultReportIsMonday(t *testing.T) {
+	days := (config.Report{}).ReportDays()
+	if len(days) != 1 || !days[time.Monday] {
+		t.Fatal(days)
+	}
+	mon := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC) // a Monday
+	if !reportDue(mon, time.Time{}, days, 0) || reportDue(mon.Add(time.Hour), mon, days, 0) || !reportDue(mon.AddDate(0, 0, 7), mon, days, 0) {
+		t.Fatal("weekly on Monday")
+	}
+	if reportDue(mon.AddDate(0, 0, 3), mon, days, 0) || !reportDue(mon.AddDate(0, 0, 9), mon.AddDate(0, 0, -7), days, 0) {
+		t.Fatal("no report mid-week, a missed Monday is caught up")
+	}
+	// Own report on Monday at 14:00: not in the morning, yes in the afternoon,
+	// and the morning of the next Monday still belongs to the last week.
+	pm := 14 * 60
+	prev := mon.AddDate(0, 0, -7).Add(5 * time.Hour) // last Monday 14:00
+	if reportDue(mon, prev, days, pm) || !reportDue(mon.Add(5*time.Hour), prev, days, pm) {
+		t.Fatal("Monday 14:00")
+	}
+	if got := nextReport(mon, days, pm); !got.Equal(mon.Add(5 * time.Hour)) {
+		t.Fatal(got)
+	}
+	if _, err := config.Parse([]byte(`{"report": {"in": "own", "time": "25:00"}}`)); err == nil {
+		t.Fatal("bad time must fail")
+	}
+	if _, err := config.Parse([]byte(`{"report": {"days": ["pondeli"]}}`)); err == nil {
+		t.Fatal("unknown day must fail")
+	}
+}
+
+func TestMaybeMissed(t *testing.T) {
+	e := newEnv(t)
+	e.f.feed = []string{"a", "b", "c"}
+	e.config(feedSrc, "")
+	e.pass()
+	e.now = e.now.Add(24 * time.Hour)
+	e.f.feed = []string{"d", "c"}
+	if r := e.pass(); r.Sources[0].MaybeMissed {
+		t.Fatal("c was here last time, nothing missed")
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	e.f.feed = []string{"g", "f", "e"}
+	if r := e.pass(); !r.Sources[0].MaybeMissed {
+		t.Fatal("the whole feed is new: items may have been missed")
 	}
 }
