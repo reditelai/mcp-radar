@@ -133,5 +133,5 @@ Neověřeno (endpoint mezitím blokoval): předpisy jednoho úřadu (`má-schval
 
 - Stránky bez RSS (pravidlo v configu, kde je seznam a co je nadpis).
 - Předvolby pro známé zdroje (e-Sbírka: konkrétní zákony, jeden úřad, celá Sbírka).
-- Zapojení do Miládky: README EN, záznam v `MODULY` na webu, ověření info kanálu v `release.yml`, článek.
+- Zapojení do Miládky: záznam v `MODULY` na webu, článek, zveřejnění repa (vydání 0.1.0 naráz).
 - Režim „hned, když přijde novinka" (program na pozadí).

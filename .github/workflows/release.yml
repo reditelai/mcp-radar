@@ -83,5 +83,28 @@ jobs:
           body_path: zmeny.md
           files: dist/*
 
-  # Ověření info kanálu (miladka.cz/moduly.json) přibude, až bude radar
-  # zapojený do Miládky (záznam v MODULY na webu). Do té doby by selhalo vždy.
+  # Po vydání ověří, že verzi hlásí info kanál Miládky (miladka.cz/moduly.json
+  # drží data 10 minut). Když ne - chybí záznam v MODULY na webu, nebo se
+  # release nenačetl - založí issue, ať se to nedozví až uživatel.
+  info-kanal:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Verze v info kanálu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERZE="${TAG#v}"
+          for i in $(seq 1 20); do
+            if curl -s https://miladka.cz/moduly.json | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if any(m['id']=='radar' and m['verze']=='$VERZE' for m in d['moduly']) else 1)"; then
+              echo "Info kanál hlásí radar $VERZE."
+              exit 0
+            fi
+            sleep 60
+          done
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Info kanál nehlásí verzi $VERZE" \
+            --body "miladka.cz/moduly.json ani 20 minut po vydání neukazuje modul radar ve verzi $VERZE. Zkontroluj záznam v MODULY (web-miladka, src/lib/moduly.ts) a release. Dokud to nejde, Miládka u uživatelů o nové verzi neví."
+          exit 1

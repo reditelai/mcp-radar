@@ -29,8 +29,9 @@ MCP server, který hlídá zdroje novinek a asistentovi vrací jen nové položk
 
 ## Vydání verze
 
-**Kontrolní seznam vydání je jeden pro všechny doplňky Miládky:** `miladka-vyvoj/CLAUDE.md`, pravidlo o doplňcích (na serveru `~/produkt/miladka-vyvoj/CLAUDE.md`). Dokud radar není zapojený do Miládky (Karel 2. 12. 2026), body o webu, info kanálu a článku se přeskakují; `release.yml` info kanál zatím neověřuje.
+**Kontrolní seznam vydání je jeden pro všechny doplňky Miládky:** `miladka-vyvoj/CLAUDE.md`, pravidlo o doplňcích (na serveru `~/produkt/miladka-vyvoj/CLAUDE.md`). Přečti ho před každým vydáním a projdi ho celý. Pro tenhle doplněk navíc:
 
+- **`id` v info kanálu** je `radar` - stejné, jaké návod zapisuje do `system/moduly-instalovane.json`. `release.yml` po vydání ověří, že ho `miladka.cz/moduly.json` hlásí.
 - **Verze** je v `VERSION`, sekce v `CHANGELOG.md` a tag `vX.Y.Z`.
 - **Do 1.0.0** se rozhraní může měnit, vždy s „Při aktualizaci".
 
