@@ -9,4 +9,8 @@ Licensor Line of Business: Miládka, an AI assistant built on Claude Code (https
 
 The binary includes, unmodified, these Go libraries under their own
 licenses: github.com/mark3labs/mcp-go (MIT), github.com/mmcdole/gofeed (MIT),
-golang.org/x/net and golang.org/x/text (BSD-3-Clause).
+github.com/mmcdole/goxpp (MIT), github.com/google/jsonschema-go (MIT),
+github.com/spf13/cast (MIT), github.com/google/uuid (BSD-3-Clause),
+github.com/yosida95/uritemplate (BSD-3-Clause), golang.org/x/net and
+golang.org/x/text (BSD-3-Clause), github.com/santhosh-tekuri/jsonschema
+(Apache-2.0).

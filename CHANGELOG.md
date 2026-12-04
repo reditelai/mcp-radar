@@ -3,9 +3,9 @@
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/),
 čísla verzí ze [Semantic Versioning](https://semver.org/lang/cs/).
 
-## [Nevydáno]
+## [0.1.0] - 2026-12-04
 
-První verze na vyzkoušení: novinky z kanálů RSS a Atom a z API (JSON, SPARQL).
+První verze: hlídá novinky z kanálů RSS a Atom a z veřejných API (JSON, SPARQL) a Miládka z nich hlásí, co se uživatele týká.
 
 - Nástroje `rd_next_pass`, `rd_get_item`, `rd_mark_seen`, `rd_check`, `rd_list_sources`.
 - Config `system/radar.json`, stav vedle něj, klíče v `.miladka/secrets/radar/`.
