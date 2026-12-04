@@ -48,6 +48,12 @@ type Fetcher struct {
 	Gate       func(host string) error
 }
 
+// GateError is a request the gate refused (host limits).
+type GateError struct{ Err error }
+
+func (e *GateError) Error() string { return e.Err.Error() }
+func (e *GateError) Unwrap() error { return e.Err }
+
 // Fetch runs the adapter of the source. since is the date "new since" for
 // incremental sources (placeholders {{since}}, {{since_datetime}} and
 // {{since_year}}).
@@ -87,7 +93,7 @@ func (f *Fetcher) do(ctx context.Context, s *config.Source, method, rawURL, cont
 	}
 	if f.Gate != nil {
 		if err := f.Gate(strings.ToLower(u.Hostname())); err != nil {
-			return nil, err
+			return nil, &GateError{err}
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)

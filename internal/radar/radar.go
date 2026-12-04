@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -78,6 +79,8 @@ type SourceReport struct {
 	Status       string `json:"status"` // checked, not_due, started, error, rate_limited, disabled
 	New          int    `json:"new"`
 	Dropped      int    `json:"dropped,omitempty"`
+	Fetched      *int   `json:"fetched,omitempty"`      // items the source returned this pass
+	AfterFilter  *int   `json:"after_filter,omitempty"` // of them left after include/exclude
 	Error        string `json:"error,omitempty"`
 	FailingDays  int    `json:"failing_days,omitempty"`
 	FailingSince string `json:"failing_since,omitempty"`
@@ -251,7 +254,8 @@ func (s *session) fetchInto(ctx context.Context, src *config.Source, ss *state.S
 	}
 	items, err := s.f.Fetch(ctx, src, since)
 	if err != nil {
-		if _, ok := err.(errRateLimited); ok {
+		var rl errRateLimited
+		if errors.As(err, &rl) {
 			rep.Status = "rate_limited"
 			rep.Error = err.Error()
 			return
@@ -265,7 +269,10 @@ func (s *session) fetchInto(ctx context.Context, src *config.Source, ss *state.S
 		rep.Status = "error"
 		return
 	}
+	fetched := len(items)
 	items = source.Filter(items, src.Include, src.Exclude)
+	ss.LastFetched, ss.LastAfterFilter = fetched, len(items)
+	rep.Fetched, rep.AfterFilter = &ss.LastFetched, &ss.LastAfterFilter
 	ss.LastAttempt, ss.LastSuccess = s.now, s.now
 	ss.Failures, ss.FailingSince, ss.LastError = 0, time.Time{}, ""
 	if fresh {
@@ -389,6 +396,7 @@ func (r *Radar) GetItem(ctx context.Context, key string) (*ItemResult, error) {
 // CheckResult is what rd_check returns.
 type CheckResult struct {
 	Source        string    `json:"source"`
+	FeedURL       string    `json:"feed_url,omitempty"` // the feed found when url was a web page
 	Fetched       int       `json:"fetched"`
 	AfterFilter   int       `json:"after_filter"`
 	WithDate      int       `json:"with_date"`
@@ -421,11 +429,20 @@ func (r *Radar) Check(ctx context.Context, id string, def []byte) (*CheckResult,
 		return nil, err
 	}
 	items, err := s.f.Fetch(ctx, src, s.now.Add(-FirstLook))
+	var nf *source.NotFeedError
+	feedURL := ""
+	if errors.As(err, &nf) {
+		// A web page instead of a feed: look for the site's feed.
+		feedURL, items, err = s.f.Discover(ctx, src, nf)
+		if err == nil && feedURL == "" {
+			err = fmt.Errorf("na adrese je webová stránka a kanál RSS ani Atom se na ní ani na obvyklých adresách nenašel. Čtení stránek bez kanálu radar zatím neumí")
+		}
+	}
 	if err != nil {
 		done(true) // the request counts toward the host budget
 		return nil, fmt.Errorf("zdroj nejde stáhnout: %v", err)
 	}
-	res := &CheckResult{Source: src.ID, Fetched: len(items), MaxItems: src.Limit(), EveryHours: src.Every(), Newest: []OutItem{}}
+	res := &CheckResult{Source: src.ID, FeedURL: feedURL, Fetched: len(items), MaxItems: src.Limit(), EveryHours: src.Every(), Newest: []OutItem{}}
 	items = source.Filter(items, src.Include, src.Exclude)
 	res.AfterFilter = len(items)
 	for _, it := range items {
@@ -446,6 +463,8 @@ func (r *Radar) Check(ctx context.Context, id string, def []byte) (*CheckResult,
 		res.Newest = append(res.Newest, out(src.ID, it))
 	}
 	switch {
+	case feedURL != "":
+		res.Note = "Na zadané adrese je webová stránka, kanál webu je na " + feedURL + ". Do nastavení zapište jako url tuhle adresu, výsledek výš je z ní."
 	case res.Fetched == 0:
 		res.Note = "Zdroj teď nevrací nic. U API zkontrolujte dotaz, u kanálu adresu."
 	case res.AfterFilter == 0:
@@ -486,6 +505,8 @@ type SourceInfo struct {
 	LastAttempt  string `json:"last_attempt,omitempty"`
 	Pending      int    `json:"pending"`
 	Seen         int    `json:"seen_ids"`
+	Fetched      *int   `json:"last_fetched,omitempty"`      // items the source returned last time
+	AfterFilter  *int   `json:"last_after_filter,omitempty"` // of them left after include/exclude
 	Error        string `json:"error,omitempty"`
 	FailingSince string `json:"failing_since,omitempty"`
 	Started      bool   `json:"started"`
@@ -513,6 +534,9 @@ func (r *Radar) List() (*ListResult, error) {
 			info.Pending, info.Seen = len(ss.Pending), len(ss.Seen)
 			info.Error, info.FailingSince = ss.LastError, day(ss.FailingSince)
 			info.Started = ss.Fingerprint == src.Fingerprint()
+			if !ss.LastSuccess.IsZero() {
+				info.Fetched, info.AfterFilter = &ss.LastFetched, &ss.LastAfterFilter
+			}
 		}
 		res.Sources = append(res.Sources, info)
 	}

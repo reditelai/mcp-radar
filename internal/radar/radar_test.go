@@ -37,7 +37,13 @@ func (f *fake) handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/rss":
+	case "/web":
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<!DOCTYPE html><html><head><link rel="alternate" type="application/rss+xml" href="/rss?z"></head><body>x</body></html>`))
+	case "/blog":
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<!DOCTYPE html><html><head><title>WP</title></head><body>x</body></html>`))
+	case "/rss", "/feed/":
 		var b strings.Builder
 		b.WriteString(`<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>`)
 		for i, t := range f.feed {
@@ -360,5 +366,41 @@ func TestMissingSecretIsAnError(t *testing.T) {
 	res := e.pass()
 	if res.Sources[0].Status != "error" || !strings.Contains(res.Sources[0].Error, "chybi.txt") || e.f.requests != 0 {
 		t.Fatalf("%+v", res.Sources[0])
+	}
+}
+
+func TestCheckFindsTheFeedOfAWebPage(t *testing.T) {
+	e := newEnv(t)
+	e.f.feed = []string{"a", "b"}
+	e.config("", "")
+	for page, want := range map[string]string{"/web": "/rss?z", "/blog": "/feed/"} {
+		src := strings.Replace(strings.Replace(feedSrc, "SRV/rss", "SRV"+page, 1), "SRV", e.srv.URL, 1)
+		c, err := e.r.Check(context.Background(), "", []byte(src))
+		if err != nil || c.FeedURL != e.srv.URL+want || c.Fetched != 2 || !strings.Contains(c.Note, want) {
+			t.Fatalf("%s: %+v %v", page, c, err)
+		}
+	}
+	// The daily pass does not guess: a web page is an error that points to rd_check.
+	e.config(strings.Replace(feedSrc, "SRV/rss", "SRV/blog", 1), "")
+	res := e.pass()
+	if res.Sources[0].Status != "error" || !strings.Contains(res.Sources[0].Error, "rd_check") {
+		t.Fatalf("%+v", res.Sources[0])
+	}
+}
+
+func TestPassReportsWhatTheSourceReturned(t *testing.T) {
+	e := newEnv(t)
+	e.f.feed = []string{"a", "b", "c"}
+	e.config(strings.Replace(feedSrc, `"kind"`, `"exclude": ["b"], "kind"`, 1), "")
+	e.pass()
+	e.now = e.now.Add(24 * time.Hour)
+	res := e.pass()
+	r := res.Sources[0]
+	if r.Status != "checked" || r.New != 0 || r.Fetched == nil || *r.Fetched != 3 || *r.AfterFilter != 2 {
+		t.Fatalf("nothing new, but the source returned 3 and the filter left 2: %+v", r)
+	}
+	l, _ := e.r.List()
+	if l.Sources[0].Fetched == nil || *l.Sources[0].Fetched != 3 || *l.Sources[0].AfterFilter != 2 {
+		t.Fatalf("%+v", l.Sources[0])
 	}
 }

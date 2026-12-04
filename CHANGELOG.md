@@ -10,6 +10,8 @@ První verze na vyzkoušení: novinky z kanálů RSS a Atom a z API (JSON, SPARQ
 - Nástroje `rd_next_pass`, `rd_get_item`, `rd_mark_seen`, `rd_check`, `rd_list_sources`.
 - Config `system/radar.json`, stav vedle něj, klíče v `.miladka/secrets/radar/`.
 - Limity dotazů na hostitele, nejvyšší počet položek na průchod, retence stavu.
+- `rd_check` u webové stránky najde kanál webu, i když na něj stránka viditelně neodkazuje.
+- Zpráva o zdroji ukazuje, kolik položek zdroj vrátil a kolik prošlo filtrem.
 
 ### Při aktualizaci
 

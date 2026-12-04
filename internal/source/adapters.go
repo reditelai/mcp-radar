@@ -29,6 +29,9 @@ func (f *Fetcher) feed(ctx context.Context, s *config.Source, since time.Time) (
 	}
 	feed, err := gofeed.NewParser().Parse(bytes.NewReader(data))
 	if err != nil {
+		if looksHTML(data) {
+			return nil, &NotFeedError{URL: expand(s.URL, since), Page: data}
+		}
 		return nil, fmt.Errorf("nejde přečíst jako RSS ani Atom: %v", err)
 	}
 	var items []Item

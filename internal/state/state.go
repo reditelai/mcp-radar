@@ -35,6 +35,10 @@ type Source struct {
 	Seen         map[string]time.Time `json:"seen"`    // id -> last time it was in the source
 	Pending      []source.Item        `json:"pending"` // new, not yet marked seen
 	Dropped      int                  `json:"dropped,omitempty"`
+	// What the last successful fetch returned and what the filter left:
+	// tells "the query finds nothing" from "nothing new".
+	LastFetched     int `json:"last_fetched"`
+	LastAfterFilter int `json:"last_after_filter"`
 }
 
 // State is the whole file.

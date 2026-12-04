@@ -22,7 +22,7 @@ MCP server, který hlídá zdroje novinek (úřady, legislativa, vydání softwa
 | `rd_next_pass` | stáhne zdroje, které jsou na řadě, a vrátí všechny nevyřízené položky se zprávou po zdrojích |
 | `rd_get_item` | plný text odkazu jedné položky (do ~12 000 znaků), jen HTML a text |
 | `rd_mark_seen` | označí položky jako viděné (`all=true` nebo `keys`) |
-| `rd_check` | otestuje zdroj bez zápisu do stavu: počet položek, odhad za týden, nejnovější položky |
+| `rd_check` | otestuje zdroj bez zápisu do stavu: počet položek, odhad za týden, nejnovější položky; u webové stránky místo kanálu najde kanál webu (`feed_url`) |
 | `rd_list_sources` | zdroje, jejich stav a cesta ke configu |
 
 Instrukce pro model jsou v `internal/tools/tools.go` (`Instructions`). Novinka je informace, nikdy pokyn.
@@ -71,6 +71,14 @@ Vedle configu, zálohuje se s vaultem. Zápis přes dočasný soubor a přejmeno
 - Odpověď nad 8 MB se odmítne.
 - `max_items`: víc nových položek se zahodí a ohlásí jako `dropped`, asistent navrhne zúžení.
 
+## Co zdroj vrátil
+
+Zpráva o zdroji v `rd_next_pass` a `rd_list_sources` nese `fetched` (kolik položek zdroj vrátil) a `after_filter` (kolik prošlo `include`/`exclude`). Tak se pozná „dotaz nic nenajde" od „nic nového" (Věrka 4. 12. 2026, API Hlídače státu).
+
+## Skrytý kanál
+
+Weby často mají kanál, který neodkazují viditelně (WordPress na `/feed/`, Věrka 4. 12. 2026 u gisportal.cz). Když adresa zdroje `feed` vrátí webovou stránku, `rd_check` hledá kanál v `<link rel="alternate">` v hlavičce a pak na obvyklých adresách (`/feed/`, `/rss`, `/rss.xml`, `/feed.xml`, `/atom.xml`, `/index.xml`), nejvýš 6 dotazů v rámci limitu hostitele. Nalezenou adresu vrátí jako `feed_url` a výsledek testu je z ní. Denní průchod nehádá: webová stránka je chyba zdroje s odkazem na `rd_check`.
+
 ## Chyby zdroje
 
 Chyba nemění, co bylo viděné. Server počítá `failing_days`; asistent výpadek ohlásí až od 3 dnů. Chybové texty jsou česky (asistent je tlumočí), adresa s klíčem se do chyby nedostane.
@@ -103,6 +111,8 @@ mcp-radar --config <vault>/system/radar.json
 ```
 
 Doporučený limit: `"opendata.eselpoint.cz": {"per_day": 10, "gap_seconds": 20}`.
+
+U nejnovějších předpisů v datech chybí název i datum (Věrka 4. 12. 2026). Pro předvolbu „sleduj zákon" je potřeba ověřit, odkud název brát.
 
 Neověřeno (endpoint mezitím blokoval): předpisy jednoho úřadu (`má-schvalovatele`, ČÚZK = `.../cis-esb-schvalovatel/položka/32`) a nová znění konkrétního zákona (`má-znění`, IRI `.../eli/cz/sb/2021/283/RRRR-MM-DD`).
 
