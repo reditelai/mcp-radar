@@ -188,8 +188,8 @@ Celý soubor může mít i `"hosts": {"server.cz": {"per_day": 10, "gap_seconds"
 
 **Samostatně** (`"in": "own"`):
 
-1. Do `.miladka/ulohy.md` přidej sekci „Radar" (vzor níže) a cron podle „Další pravidelné a jednorázové připomínky" ve stejném souboru: `CronCreate` s cronem podle dne a času (pondělí 14:00 = `0 14 * * 1`), `recurring: true` a promptem jen „RADAR. Přečti `.miladka/ulohy.md`, sekci Radar, a proveď ji." Do sekce zapiš ID cronu a datum založení.
-2. Do kroku přehledu „Údržba cronu" přidej: obnov i cron radaru podle sekce Radar, když tu chybí nebo je starší než 6 dní (cron po 7 dnech vyprší).
+1. Do `.miladka/ulohy.md` přidej sekci „Radar" (vzor níže) a cron podle „Další pravidelné a jednorázové připomínky" ve stejném souboru: `CronCreate` s cronem podle dne a času (pondělí 14:00 = `0 14 * * 1`), `recurring: true` a promptem jen „RADAR. Přečti `.miladka/ulohy.md`, sekci Radar, a proveď ji." Do sekce zapiš ID cronu, datum založení a datum, kdy ho nejpozději obnovit: 2 dny před tím, než podle hlášení `CronCreate` vyprší (při dnešních 30 dnech založení + 28 dní).
+2. Do kroku přehledu „Údržba cronu" přidej: obnov i cron radaru podle sekce Radar, když tu chybí nebo když dnes je datum „Obnovit nejpozději" ze sekce Radar nebo pozdější; po obnově přepiš v sekci ID a obě data.
 3. Do postupu přehledu přidej stejný krok jako u varianty v přehledu, jen s doručením jako samostatná zpráva: když se samostatné hlášení zmeškalo (aplikace byla v ten čas zavřená), `rd_next_pass` vrátí `due` true v nejbližším přehledu a ty ho pošleš do `channels`, ne jako bod přehledu.
 
 Vzor sekce:
@@ -199,9 +199,9 @@ Vzor sekce:
 
 Samostatné hlášení novinek z radaru (doplněk, nastavení `system/radar.json`).
 
-| ID cronu | Čas | Založeno |
-|---|---|---|
-| ... | pondělí 14:00 | RRRR-MM-DD |
+| ID cronu | Čas | Založeno | Obnovit nejpozději |
+|---|---|---|---|
+| ... | pondělí 14:00 | RRRR-MM-DD | RRRR-MM-DD |
 
 Postup: zavolej `rd_next_pass`. Když je `due` false, skonči potichu. Jinak udělej hlášení podle návodu radaru (část B, Hlášení) a pošli ho do kanálů z `report.channels`.
 ```
